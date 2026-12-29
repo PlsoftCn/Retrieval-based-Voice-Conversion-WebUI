@@ -5,8 +5,6 @@
 
 [![madewithlove](https://img.shields.io/badge/made_with-%E2%9D%A4-red?style=for-the-badge&labelColor=orange)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI)
 
-<img src="https://counter.seku.su/cmoe?name=rvc&theme=r34" /><br>
-
 [![Licence](https://img.shields.io/badge/LICENSE-MIT-green.svg?style=for-the-badge)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE)
 [![Huggingface](https://img.shields.io/badge/🤗%20-Models-yellow.svg?style=for-the-badge)](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main/)
 
@@ -54,7 +52,7 @@
 - モデルを融合することで、音声を混ぜることができます。（ckpt processing タブの、ckpt merge を使用します。）
 - 使いやすい WebUI。
 - pymss/MSST Model も含んでいるため、人の声と BGM を素早く分離できます。
-- 最先端の[人間の声のピッチ抽出アルゴリズム InterSpeech2023-RMVPE](#参照プロジェクト)を使用して無声音問題を解決します。効果は最高（著しく）で、crepe_full よりも速く、リソース使用が少ないです。
+- 学習・オフライン推論・リアルタイム変換の音高抽出に [AstraF0](https://github.com/KdaiP/AstraF0) を使用し、CUDA または CPU を自動選択します。
 - A カードと I カードの加速サポート
 
 私たちの[デモビデオ](https://www.bilibili.com/video/BV1pm4y1z7Gm/)をチェックしてください！
@@ -136,15 +134,17 @@ python -c "import torch; print('torch:', torch.__version__); print('cuda:', torc
 
 ## モデルと実行ディレクトリ
 
-WebUI は実行ディレクトリを自動作成します。[Hugging Face モデルリポジトリ](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main)からモデルをダウンロードし、次の構成を維持してください。
+**ソースからインストールする場合：** [AstraF0 0.1.0 の公式重みファイル](https://raw.githubusercontent.com/KdaiP/AstraF0/f1b4d62dc9e71cae825133b83aad1dfa58d81478/astraf0/astraf0.pt)をダウンロードし、プロジェクトのルートを基準に `assets/astraf0.pt` として保存してください。Git リポジトリにこのファイルは含まれていません。配布パッケージに含まれている場合は、この手順を省略できます。
+
+WebUI は実行ディレクトリを自動作成します。[Hugging Face モデルリポジトリ](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main)から残りのモデルをダウンロードし、次の構成を維持してください。
 
 ```text
 assets/
+├── astraf0.pt
 ├── hubert_base/
 │   ├── config.json
 │   ├── preprocessor_config.json
 │   └── pytorch_model.bin
-├── rmvpe/rmvpe.pt
 ├── pretrained/
 ├── pretrained_v2/
 ├── pymss_weights/
@@ -157,7 +157,7 @@ logs/
 assets/hubert_base/config.json
 assets/hubert_base/preprocessor_config.json
 assets/hubert_base/pytorch_model.bin
-assets/rmvpe/rmvpe.pt
+assets/astraf0.pt
 assets/pretrained/*.pth
 assets/pretrained_v2/*.pth
 assets/pymss_weights/*
@@ -174,8 +174,6 @@ python -m pip install --upgrade huggingface_hub
 # Required for inference and feature extraction
 hf download lj1995/VoiceConversionWebUI --revision main \
   --include "hubert_base/*" --local-dir assets
-hf download lj1995/VoiceConversionWebUI rmvpe.pt --revision main \
-  --local-dir assets/rmvpe
 
 # Required for v1/v2 training
 hf download lj1995/VoiceConversionWebUI --revision main \
@@ -187,13 +185,6 @@ python -m zipfile -e .model-downloads/mute.zip logs
 # Required only for pymss/MSST vocal separation
 hf download lj1995/VoiceConversionWebUI --revision main \
   --include "pymss_weights/*" --local-dir assets
-```
-
-Windows の AMD/Intel DirectML 環境では、さらに次のファイルが必要です。
-
-```bash
-hf download lj1995/VoiceConversionWebUI rmvpe.onnx --revision main \
-  --local-dir assets/rmvpe
 ```
 
 
@@ -228,11 +219,4 @@ python webui.py --noautoopen
 - [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)
 - [pymss-project/pymss](https://github.com/pymss-project/pymss)
 - [audio-slicer](https://github.com/openvpi/audio-slicer)
-- [Vocal pitch extraction:RMVPE](https://github.com/Dream-High/RMVPE)
-  - 事前訓練されたモデルは[yxlllc](https://github.com/yxlllc/RMVPE)と[RVC-Boss](https://github.com/RVC-Boss)によって訓練され、テストされました。
-
-## すべての貢献者の努力に感謝します
-
-<a href="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/graphs/contributors" target="_blank">
-  <img src="https://contrib.rocks/image?repo=RVC-Project/Retrieval-based-Voice-Conversion-WebUI" />
-</a>
+- [KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)

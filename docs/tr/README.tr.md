@@ -7,8 +7,6 @@ Basit ve kullanımı kolay bir ses tınısı dönüştürme / ses değiştirici 
 [![madewithlove](https://img.shields.io/badge/made_with-%E2%9D%A4-red?style=for-the-badge&labelColor=orange
 )](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI)
 
-<img src="https://counter.seku.su/cmoe?name=rvc&theme=r34" /><br>
-
 [![Lisans](https://img.shields.io/github/license/RVC-Project/Retrieval-based-Voice-Conversion-WebUI?style=for-the-badge)](https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/blob/main/LICENSE)
 [![Huggingface](https://img.shields.io/badge/🤗%20-Models-yellow.svg?style=for-the-badge)](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main/)
 
@@ -38,7 +36,7 @@ Bu depo aşağıdaki özelliklere sahiptir:
 + Timbraları değiştirmek için model birleştirmeyi destekleme (ckpt işleme sekmesi-> ckpt birleştir);
 + Kullanımı kolay Web arayüzü;
 + pymss/MSST modelini kullanarak hızla vokalleri ve enstrümanları ayırma.
-+ En güçlü Yüksek tiz Ses Çıkarma Algoritması [InterSpeech2023-RMVPE](#Krediler) sessiz ses sorununu önlemek için kullanılır. En iyi sonuçları (önemli ölçüde) sağlar ve Crepe_full'den daha hızlı çalışır, hatta daha düşük kaynak tüketimi sağlar.
++ Eğitim, çevrimdışı ve gerçek zamanlı dönüştürme için [AstraF0](https://github.com/KdaiP/AstraF0), CUDA veya CPU’yu otomatik seçer.
 + AMD/Intel sistemleri CPU bağımlılıklarını kullanır; Windows DirectML, Linux CPU kullanabilir.
 
 ## Ortamın Hazırlanması
@@ -118,15 +116,17 @@ python -c "import torch; print('torch:', torch.__version__); print('cuda:', torc
 
 ## Modeller ve çalışma dizinleri
 
-WebUI çalışma dizinlerini otomatik oluşturur. Modelleri [Hugging Face model deposundan](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main) indirin ve şu yapıyı koruyun:
+**Kaynak koddan kurulum:** [AstraF0 0.1.0 resmî ağırlık dosyasını](https://raw.githubusercontent.com/KdaiP/AstraF0/f1b4d62dc9e71cae825133b83aad1dfa58d81478/astraf0/astraf0.pt) indirin ve proje kök dizininde `assets/astraf0.pt` olarak kaydedin. Bu dosya Git deposunda yer almaz. RVC paketinizde zaten varsa bu adımı atlayın.
+
+WebUI çalışma dizinlerini otomatik oluşturur. Diğer modelleri [Hugging Face model deposundan](https://huggingface.co/lj1995/VoiceConversionWebUI/tree/main) indirin ve şu yapıyı koruyun:
 
 ```text
 assets/
+├── astraf0.pt
 ├── hubert_base/
 │   ├── config.json
 │   ├── preprocessor_config.json
 │   └── pytorch_model.bin
-├── rmvpe/rmvpe.pt
 ├── pretrained/
 ├── pretrained_v2/
 ├── pymss_weights/
@@ -139,7 +139,7 @@ logs/
 assets/hubert_base/config.json
 assets/hubert_base/preprocessor_config.json
 assets/hubert_base/pytorch_model.bin
-assets/rmvpe/rmvpe.pt
+assets/astraf0.pt
 assets/pretrained/*.pth
 assets/pretrained_v2/*.pth
 assets/pymss_weights/*
@@ -156,8 +156,6 @@ python -m pip install --upgrade huggingface_hub
 # Required for inference and feature extraction
 hf download lj1995/VoiceConversionWebUI --revision main \
   --include "hubert_base/*" --local-dir assets
-hf download lj1995/VoiceConversionWebUI rmvpe.pt --revision main \
-  --local-dir assets/rmvpe
 
 # Required for v1/v2 training
 hf download lj1995/VoiceConversionWebUI --revision main \
@@ -169,13 +167,6 @@ python -m zipfile -e .model-downloads/mute.zip logs
 # Required only for pymss/MSST vocal separation
 hf download lj1995/VoiceConversionWebUI --revision main \
   --include "pymss_weights/*" --local-dir assets
-```
-
-Windows AMD/Intel DirectML ortamlarında ayrıca şu dosya gerekir:
-
-```bash
-hf download lj1995/VoiceConversionWebUI rmvpe.onnx --revision main \
-  --local-dir assets/rmvpe
 ```
 
 
@@ -209,10 +200,4 @@ Varsayılan bağlantı noktası `7865`'tir. `.pth` modellerini `assets/weights/`
 + [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)
 + [pymss-project/pymss](https://github.com/pymss-project/pymss)
 + [audio-slicer](https://github.com/openvpi/audio-slicer)
-+ [Vokal ton çıkarma:RMVPE](https://github.com/Dream-High/RMVPE)
-  + Ön eğitimli model [yxlllc](https://github.com/yxlllc/RMVPE) ve [RVC-Boss](https://github.com/RVC-Boss) tarafından eğitilip test edilmiştir.
-
-## Katkıda Bulunan Herkese Teşekkürler
-<a href="https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI/graphs/contributors" target="_blank">
-  <img src="https://contrib.rocks/image?repo=RVC-Project/Retrieval-based-Voice-Conversion-WebUI" />
-</a>
++ [KdaiP/AstraF0](https://github.com/KdaiP/AstraF0)

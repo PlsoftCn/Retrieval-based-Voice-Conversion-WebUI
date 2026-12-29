@@ -15,7 +15,7 @@ Set-Location "<RVC项目根目录>"
 选择项目内置 Python 或已经安装好项目依赖的系统 Python。只保留其中一行：
 
 ```powershell
-$PYTHON = "runtime\python.exe"  # 项目内置 Python
+$PYTHON = ".\runtime\python.exe"  # 项目内置 Python
 # $PYTHON = "python"            # 系统 Python
 & $PYTHON --version
 ```
@@ -41,13 +41,29 @@ $PYTHON = "runtime\python.exe"  # 项目内置 Python
 
 训练阶段依次为：数据切分、F0 提取、HuBERT 特征提取、模型训练、索引训练。
 
+请在项目根目录用 `-m` 启动训练模块。这样 Python 能找到 `infer` 等项目包，也能避免将 `train/train.py` 误当成 `train` 包。无需手动设置 `PYTHONPATH`。每个模块都支持 `--help`，旧版位置参数仍可用。
+
+```powershell
+& $PYTHON -m train.preprocess --input "训练集目录" --sr 40000 --workers 8 --exp-dir "logs\实验名" --seconds 3.7
+& $PYTHON -m train.dataset.extract_f0 --exp-dir "logs\实验名"
+& $PYTHON -m train.dataset.extract_hubert_feature --device cuda --gpu 0 --version v2 --exp-dir "logs\实验名" --half true
+# 先按下文说明准备 config.json 和 filelist.txt，再训练模型和索引：
+& $PYTHON -m train.train -e "实验名" -sr 40k -bs 8 -g 0 -te 200 -se 5 -pg assets\pretrained_v2\f0G40k.pth -pd assets\pretrained_v2\f0D40k.pth -l 0 -c 0 -sw 1 -v v2
+& $PYTHON -m train.train_index --experiment "实验名" --version v2 --output "assets\indices" --workers 8 --mode single
+```
+
+- 首次切分自动创建实验目录。多说话人用 `--manifest "logs\实验名\multispeaker_manifest.json"` 替换 `--input`。切分后仅使用本次生成的片段，旧片段保留在磁盘上。
+- 音高提取使用 AstraF0，自动选择 CUDA 或 CPU。从源码安装时，请按 [模型安装说明](../../README.md#模型与运行目录) 准备 `assets/astraf0.pt`。HuBERT 的设备选项只作用于 HuBERT。
+- 提取时自动重建空、损坏或已过期的特征。旧实验没有 `.rvc_cache` 记录时，首次重新提取会刷新缓存。WebUI 的“特征提取”和“一键训练”默认复用有效缓存。换模型或需要全部重算时，在以下两个提取命令末尾分别追加 `--force`。
+- 训练按配置的 `segment_size / hop_length` 过滤对齐后不足一段的样本。若没有可用样本，请检查采样率、切分时长和特征提取日志。`config.json`、`filelist.txt` 和多说话人清单均支持带 BOM 的 UTF-8。
+
 ### 单说话人数据切分
 
 ```powershell
-& $PYTHON train\preprocess.py "训练集目录" 40000 8 "logs\实验名" False 3.7
+& $PYTHON -m train.preprocess --input "训练集目录" --sr 40000 --workers 8 --exp-dir "logs\实验名" --seconds 3.7
 ```
 
-参数依次为输入目录、采样率、进程数、实验目录、是否关闭多进程、切分参数。
+`--seconds` 指定切片时长（秒）。如需关闭多进程，追加 `--noparallel`。
 
 ### 多说话人 manifest 与数据切分
 
@@ -56,62 +72,42 @@ $PYTHON = "runtime\python.exe"  # 项目内置 Python
 ```powershell
 & $PYTHON -c "from tools.multispeaker import build_manifest_from_root,write_manifest; write_manifest(r'logs\实验名',build_manifest_from_root(r'训练集总目录'))"
 
-& $PYTHON train\preprocess.py "" 40000 8 "logs\实验名" False 3.7 "logs\实验名\multispeaker_manifest.json"
+& $PYTHON -m train.preprocess --manifest "logs\实验名\multispeaker_manifest.json" --sr 40000 --workers 8 --exp-dir "logs\实验名" --seconds 3.7
 ```
 
 重复次数只在最终 `filelist.txt` 中重复训练记录，不会重复执行切分、F0 或 HuBERT 特征提取。
 
-### F0 提取
-
-CPU + PM：
+### AstraF0
 
 ```powershell
-& $PYTHON train\dataset\extract_f0.py cpu "logs\实验名" 8 pm
+& $PYTHON -m train.dataset.extract_f0 --exp-dir "logs\实验名"
 ```
 
-CPU + RMVPE：
-
-```powershell
-& $PYTHON train\dataset\extract_f0.py cpu "logs\实验名" 8 rmvpe
-```
-
-CUDA + RMVPE：
-
-```powershell
-& $PYTHON train\dataset\extract_f0.py cuda 1 0 0 "logs\实验名" true
-```
-
-CUDA 参数依次为总进程数、当前进程序号、GPU ID、实验目录和半精度开关。多个进程需要分别启动不同的当前进程序号。
-
-DirectML + RMVPE：
-
-```powershell
-& $PYTHON train\dataset\extract_f0.py dml "logs\实验名"
-```
+从 `1_16k_wavs` 读取单声道切片，按 10 ms 步长提取音高，保留 `np.interp` 插值。离散音高（1–255）保存在 `2a_f0`，连续音高（Hz）保存在 `2b-f0nsf`。旧实验需先执行上面的命令，以免复用其他算法生成的音高。全无声切片会跳过。
 
 ### HuBERT 特征提取
 
 CUDA：
 
 ```powershell
-& $PYTHON train\dataset\extract_hubert_feature.py cuda:0 1 0 0 "logs\实验名" v2 true
+& $PYTHON -m train.dataset.extract_hubert_feature --device cuda --gpu 0 --version v2 --exp-dir "logs\实验名" --half true
 ```
 
 CPU：
 
 ```powershell
-& $PYTHON train\dataset\extract_hubert_feature.py cpu 1 0 "logs\实验名" v2 false
+& $PYTHON -m train.dataset.extract_hubert_feature --device cpu --version v2 --exp-dir "logs\实验名" --half false
 ```
 
 DirectML：
 
 ```powershell
-& $PYTHON train\dataset\extract_hubert_feature.py privateuseone:0 1 0 "logs\实验名" v2 false
+& $PYTHON -m train.dataset.extract_hubert_feature --device privateuseone:0 --version v2 --exp-dir "logs\实验名" --half false
 ```
 
 ### 准备 `config.json` 和 `filelist.txt`
 
-`train.py` 启动前必须存在：
+启动 `-m train.train` 前必须存在：
 
 ```text
 logs\实验名\config.json
@@ -130,7 +126,7 @@ wav路径|HuBERT特征路径|粗F0路径|连续F0路径|说话人ID
 wav路径|HuBERT特征路径|粗F0路径|连续F0路径|说话人ID|说话人名称
 ```
 
-无 F0 时分别去掉两个 F0 路径字段。多说话人的 `config.json` 还需要：
+训练脚本从文件列表自动识别模型结构。旧无音高实验的文件列表只有 WAV、HuBERT、说话人 ID 和可选名称。多说话人的 `config.json` 还需要：
 
 ```json
 {
@@ -144,12 +140,16 @@ wav路径|HuBERT特征路径|粗F0路径|连续F0路径|说话人ID|说话人名
 }
 ```
 
-WebUI 的“训练模型”和“一键训练”会自动生成这两个文件；纯 CLI 流程需要在执行 `train.py` 前准备好它们。
+WebUI 的“训练模型”和“一键训练”会自动生成这两个文件；纯 CLI 流程需要在执行 `-m train.train` 前准备好它们。
+
+续训旧无音高实验时，保留原 `filelist.txt` 和 `config.json`，使用下面的训练命令并省略 `-pg`、`-pd`。训练会读取同一步的 `G_*.pth` 和 `D_*.pth`，从保存轮次的下一轮开始；`-te` 填目标总轮数。在 WebUI 中请为带音高引导的训练换用新实验名。
+
+如果保存时中断，训练会优先使用同一步、同一轮的完整检查点对。只剩单边文件或没有可配对的轮次时，请恢复一对配套文件，或换新实验名重新训练。`-l 1` 使用固定文件名，保存时需预留一对新检查点的临时磁盘空间。
 
 ### 模型训练
 
 ```powershell
-& $PYTHON train\train.py -e "实验名" -sr 40k -f0 1 -bs 8 -g 0 -te 200 -se 5 -pg assets\pretrained_v2\f0G40k.pth -pd assets\pretrained_v2\f0D40k.pth -l 0 -c 0 -sw 1 -v v2
+& $PYTHON -m train.train -e "实验名" -sr 40k -bs 8 -g 0 -te 200 -se 5 -pg assets\pretrained_v2\f0G40k.pth -pd assets\pretrained_v2\f0D40k.pth -l 0 -c 0 -sw 1 -v v2
 ```
 
 常用参数：
@@ -158,7 +158,6 @@ WebUI 的“训练模型”和“一键训练”会自动生成这两个文件�
 | --- | --- |
 | `-e` | 实验名，对应 `logs\实验名` |
 | `-sr` | `32k`、`40k` 或 `48k` |
-| `-f0` | `1` 使用 F0，`0` 不使用 |
 | `-bs` | 每张卡的 batch size |
 | `-g` | GPU ID，例如 `0` 或 `0-1`；CPU 训练时可省略 |
 | `-te` | 总 epoch，最大 1200 |
@@ -173,13 +172,13 @@ WebUI 的“训练模型”和“一键训练”会自动生成这两个文件�
 单说话人：
 
 ```powershell
-& $PYTHON train\train_index.py "实验名" v2 "assets\indices" 8 single
+& $PYTHON -m train.train_index --experiment "实验名" --version v2 --output "assets\indices" --workers 8 --mode single
 ```
 
 多说话人：
 
 ```powershell
-& $PYTHON train\train_index.py "实验名" v2 "assets\indices" 8 multi
+& $PYTHON -m train.train_index --experiment "实验名" --version v2 --output "assets\indices" --workers 8 --mode multi
 ```
 
 多说话人模式不是把所有人的特征混成一个索引。脚本会按说话人 ID 分组，为每个说话人分别生成 `total_fea_spkid<ID>.npy`、`trained_..._spkid<ID>.index` 和 `added_..._spkid<ID>.index`。因此模型中每个说话人都有自己的一份索引；推理选择说话人后，应使用该 ID 对应的 added 索引。
@@ -187,7 +186,7 @@ WebUI 的“训练模型”和“一键训练”会自动生成这两个文件�
 自动按 manifest 判断：
 
 ```powershell
-& $PYTHON train\train_index.py "实验名" v2 "assets\indices" 8 auto
+& $PYTHON -m train.train_index --experiment "实验名" --version v2 --output "assets\indices" --workers 8 --mode auto
 ```
 
 ## 离线推理 CLI
@@ -216,7 +215,6 @@ WebUI 的“训练模型”和“一键训练”会自动生成这两个文件�
   --input "D:\input.wav" `
   --output "D:\output.wav" `
   --pitch 0 `
-  --f0-method rmvpe `
   --index-rate 0.75
 ```
 
@@ -275,12 +273,12 @@ WebUI 的“训练模型”和“一键训练”会自动生成这两个文件�
 | --- | --- | --- |
 | `--speaker-id` | 单说话人 0；多说话人最小 ID | 推理说话人 |
 | `--pitch` | `0` | 半音变调 |
-| `--f0-method` | `rmvpe` | `pm` 或 `rmvpe` |
 | `--index-rate` | `0.75` | 索引检索占比 |
 | `--resample-sr` | `0` | 输出重采样率，0 表示模型采样率 |
 | `--rms-mix-rate` | `1.0` | 输出音量包络混合比例 |
 | `--protect` | `0.33` | 清辅音和呼吸声保护，范围 0~0.5 |
 | `--overwrite` | 关闭 | 覆盖已有输出 |
+| `--low-vram` | 关闭 | 单次和批量推理使用 CPU 解码，缩短音高提取和合成分段，保留自动选卡和精度设置。WebUI 隐藏此开关，默认关闭。 |
 
 正常完成返回退出码 0；发生推理失败返回 1；用户中断返回 130。
 
